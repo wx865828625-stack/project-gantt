@@ -163,6 +163,8 @@
     .tool-btn.primary { background: var(--blue); border-color: var(--blue); color: #fff; }
     .tool-btn.primary:hover { background: var(--blue-dark); }
     .tool-btn.active { background: #eaf1ff; color: var(--blue-dark); border-color: #bed2ff; }
+    .tool-btn:disabled { opacity: .45; cursor: not-allowed; }
+    .task-selection-summary { flex: none; color: var(--blue-dark); font-size: 11px; white-space: nowrap; }
     .tool-btn .mini { font-size: 10px; opacity: .8; margin-left: 2px; }
     .separator { width: 1px; height: 23px; background: var(--line); margin: 0 3px; }
     .search {
@@ -334,7 +336,7 @@
       padding-right: 3px;
     }
     .table-column-head, .task-row {
-      grid-template-columns: var(--task-grid-columns, 32px var(--col-name, 210px) var(--col-deliverable, 180px) var(--col-start, 88px) var(--col-end, 88px) var(--col-progress, 76px) var(--col-status, 92px) var(--col-workload, 82px) var(--col-owner, 88px) var(--col-deps, 120px));
+      grid-template-columns: var(--task-grid-columns, 32px 32px var(--col-name, 210px) var(--col-deliverable, 180px) var(--col-start, 88px) var(--col-end, 88px) var(--col-progress, 76px) var(--col-status, 92px) var(--col-workload, 82px) var(--col-owner, 88px) var(--col-deps, 120px));
       width: max-content; min-width: 100%;
     }
     .table-head .head-label { width: 100%; min-width: 0; }
@@ -689,7 +691,7 @@
     .table-scroll::-webkit-scrollbar-track, .gantt-scroll::-webkit-scrollbar-track { background: #f2f5f8; }
     .task-row {
       height: var(--row-h); display: grid;
-      grid-template-columns: var(--task-grid-columns, 32px var(--col-name, 210px) var(--col-deliverable, 180px) var(--col-start, 88px) var(--col-end, 88px) var(--col-progress, 76px) var(--col-status, 92px) var(--col-workload, 82px) var(--col-owner, 88px) var(--col-deps, 120px));
+      grid-template-columns: var(--task-grid-columns, 32px 32px var(--col-name, 210px) var(--col-deliverable, 180px) var(--col-start, 88px) var(--col-end, 88px) var(--col-progress, 76px) var(--col-status, 92px) var(--col-workload, 82px) var(--col-owner, 88px) var(--col-deps, 120px));
       align-items: stretch; border-bottom: 1px solid #e9eef3; position: relative;
     }
     .task-row:hover, .task-row:hover ~ .chart-row .line-cell { background: #f8fbff; }
@@ -703,6 +705,8 @@
     }
     .task-row .cell:first-child { border-left: 0; justify-content: center; }
     .task-row .cell:last-child { border-right: 0; }
+    .selection-cell { display: flex; align-items: center; justify-content: center; padding: 0 !important; }
+    .selection-cell input { width: 15px; height: 15px; margin: 0; accent-color: var(--blue); cursor: pointer; }
     .index { color: #9aa8b8; font-size: 10px; }
     .task-title-wrap { gap: 5px; overflow: hidden; }
     .twisty {
@@ -1234,6 +1238,8 @@
     <button class="tool-btn" id="indentTask"><span class="icon">→</span><span class="text">降级</span></button>
     <button class="tool-btn" id="outdentTask"><span class="icon">←</span><span class="text">升级</span></button>
     <label class="task-depth-control" for="taskDepthSelect"><span>展开几级任务</span><select id="taskDepthSelect" aria-label="展开几级任务" title="按层级批量展开任务，1级只显示顶层任务"><option value="all">全部展开</option></select></label>
+    <span class="task-selection-summary" id="taskSelectionSummary" role="status" aria-live="polite" title="勾选任务，或点击序号并按 Shift 连选、⌘ / Ctrl 多选；升级和降级会包含子任务">未选择任务</span>
+    <button class="tool-btn" id="clearTaskSelection" title="取消全部任务选择">取消选择</button>
     <div class="separator"></div>
     <button class="tool-btn" id="undoBtn"><span class="icon">↶</span></button>
     <button class="tool-btn" id="redoBtn"><span class="icon">↷</span></button>
@@ -1296,6 +1302,7 @@
           <div class="table-head" id="tableHead">
             <div class="head-label"><input class="project-title-input" id="projectTitleInput" aria-label="项目名称"><strong>任务列表</strong><span class="title-edit-hint">项目名称可直接编辑</span><span id="taskCount">8 个任务 · 3 个里程碑</span><button class="mini-btn column-settings-btn" id="columnSettingsBtn" title="设置列顺序与显示状态">列设置</button></div>
             <div class="table-column-head" id="tableColumnHead">
+              <div class="head-cell selection-cell" data-column-key="select"><input type="checkbox" id="selectAllTasks" aria-label="全选当前显示的任务" title="全选或取消全选当前显示的任务；调整父任务层级时会包含全部子任务"></div>
       <div class="head-cell" data-column-key="index" draggable="true" title="任务序号；依赖列使用相同序号">序号</div>
               <div class="head-cell" data-column-key="name" draggable="true" title="拖动调整列顺序">任务名称<i class="column-resizer" data-column="name"></i></div>
               <div class="head-cell" data-column-key="deliverable" draggable="true" title="拖动调整列顺序">关键交付物<i class="column-resizer" data-column="deliverable"></i></div>
@@ -1871,18 +1878,18 @@
   Object.entries(defaultColumnWidths).forEach(([key,width]) => {
     if (!Number.isFinite(Number(columnWidths[key])) || Number(columnWidths[key]) <= 0) columnWidths[key] = width;
   });
-  const defaultColumnOrder = ['index','name','deliverable','start','end','progress','status','workload','owner','deps'];
-  const columnLabels = {index:'序号',name:'任务名称',deliverable:'关键交付物',start:'开始',end:'完成',progress:'进度',status:'完成状态',workload:'工作量(天)',owner:'负责人',deps:'依赖任务序号'};
+  const defaultColumnOrder = ['select','index','name','deliverable','start','end','progress','status','workload','owner','deps'];
+  const columnLabels = {select:'选择任务',index:'序号',name:'任务名称',deliverable:'关键交付物',start:'开始',end:'完成',progress:'进度',status:'完成状态',workload:'工作量(天)',owner:'负责人',deps:'依赖任务序号'};
   const completeColumnOrder = order => {
     const result = Array.isArray(order) ? [...new Set(order.filter(key => defaultColumnOrder.includes(key)))] : [];
     defaultColumnOrder.forEach((key,index) => {
       if (!result.includes(key)) result.splice(result.indexOf(defaultColumnOrder[index - 1]) + 1, 0, key);
     });
-    return result;
+    return ['select', ...result.filter(key => key !== 'select')];
   };
   const savedColumns = JSON.parse(localStorage.getItem('flowplan_task_columns_v1') || 'null') || {};
   let columnOrder = completeColumnOrder(savedColumns.order);
-  let hiddenColumns = new Set(Array.isArray(savedColumns.hidden) ? savedColumns.hidden.filter(key => defaultColumnOrder.includes(key) && key !== 'name') : []);
+  let hiddenColumns = new Set(Array.isArray(savedColumns.hidden) ? savedColumns.hidden.filter(key => defaultColumnOrder.includes(key) && !['name','select'].includes(key)) : []);
   let mainPage = 'plan';
   let quickView = 'gantt';
   let timeScale = 'week';
@@ -2029,7 +2036,9 @@
   let currentProjectId = localStorage.getItem('flowplan_current_project') || projects[0].id;
   if (!projects.some(project => project.id === currentProjectId)) currentProjectId = projects[0].id;
   let tasks = projects.find(project => project.id === currentProjectId).tasks;
-  let selectedId = 'T10';
+  let selectedId = tasks.find(task => task.id === 'T10')?.id || tasks[0]?.id;
+  let selectedTaskIds = new Set(selectedId ? [selectedId] : []);
+  let selectionAnchorId = selectedId;
   let showBaseline = true;
   let showDependencies = true;
   let showCritical = false;
@@ -2277,9 +2286,9 @@
     tasks.forEach(task => { task.collapsed = hasChildTasks(task) && value !== 'all' && task.level >= Number(value) - 1; });
     const visible = getVisibleTasks();
     const selected = taskById(selectedId);
-    if (!visible.includes(selected)) {
+    if (selectedTaskIds.size <= 1 && !visible.includes(selected)) {
       const ancestor = selected && tasks.slice(0, tasks.indexOf(selected)).reverse().find(task => task.level < selected.level && visible.includes(task));
-      selectedId = (ancestor || visible[0])?.id || selectedId;
+      resetTaskSelection((ancestor || visible[0])?.id || selectedId);
     }
     save(); renderAll();
     toast(value === 'all' ? '已展开全部任务' : `已展开到第 ${value} 级任务`);
@@ -2391,8 +2400,9 @@
   const saveColumnLayout = () => localStorage.setItem('flowplan_task_columns_v1', JSON.stringify({order:columnOrder, hidden:[...hiddenColumns]}));
   function applyColumnLayout() {
     hiddenColumns.delete('name');
+    hiddenColumns.delete('select');
     const root = document.documentElement;
-    const grid = columnOrder.filter(key => !hiddenColumns.has(key)).map(key => key === 'index' ? '32px' : `var(--col-${key}, ${columnWidths[key] || 80}px)`).join(' ');
+    const grid = columnOrder.filter(key => !hiddenColumns.has(key)).map(key => ['select','index'].includes(key) ? '32px' : `var(--col-${key}, ${columnWidths[key] || 80}px)`).join(' ');
     root.style.setProperty('--task-grid-columns', grid || '32px');
     const header = $('tableColumnHead');
     const headerCells = new Map([...header.querySelectorAll('[data-column-key]')].map(cell => [cell.dataset.columnKey, cell]));
@@ -2414,7 +2424,7 @@
     saveColumnLayout();
   }
   function reorderColumns(fromKey, toKey) {
-    if (!fromKey || !toKey || fromKey === toKey) return;
+    if (!fromKey || !toKey || fromKey === toKey || fromKey === 'select' || toKey === 'select') return;
     const fromIndex = columnOrder.indexOf(fromKey), toIndex = columnOrder.indexOf(toKey);
     if (fromIndex < 0 || toIndex < 0) return;
     const [moved] = columnOrder.splice(fromIndex, 1);
@@ -2423,7 +2433,7 @@
   }
   function renderColumnSettings() {
     const list = $('columnSettingsList');
-    list.innerHTML = columnOrder.map(key => {
+    list.innerHTML = columnOrder.filter(key => key !== 'select').map(key => {
       const locked = key === 'name';
       return `<div class="column-setting-row" draggable="true" data-column-key="${key}">
         <span class="drag-handle" aria-hidden="true">⠿</span>
@@ -2459,7 +2469,7 @@
     list.querySelectorAll('[data-column-toggle]').forEach(input => input.addEventListener('change', event => {
       const key = event.target.dataset.columnToggle;
       if (event.target.checked) hiddenColumns.delete(key);
-      else if (key !== 'name') hiddenColumns.add(key);
+      else if (!['name','select'].includes(key)) hiddenColumns.add(key);
       applyColumnLayout();
     }));
   }
@@ -2468,7 +2478,7 @@
     let dragKey = null;
     header.addEventListener('dragstart', event => {
       const cell = event.target.closest('[data-column-key]');
-      if (!cell) return;
+      if (!cell || cell.dataset.columnKey === 'select') return;
       dragKey = cell.dataset.columnKey;
       event.dataTransfer.effectAllowed = 'move';
       event.dataTransfer.setData('text/plain', dragKey);
@@ -2622,6 +2632,7 @@
         const hidden = hiddenColumns.has(key) ? ' column-hidden' : '';
         const parentDate = hasChildTasks(task);
         const parentDateAttrs = parentDate ? ` class="parent-date-input" data-parent-date="1" data-date-mode="${task.manualDates ? 'manual' : 'auto'}" title="父任务日期默认自动取子任务跨度；点击可查看说明"` : '';
+        if (key === 'select') return `<div class="cell selection-cell" data-column-key="select"><input type="checkbox" data-task-select="${escapeHtml(task.id)}" ${selectedTaskIds.has(task.id) ? 'checked' : ''} aria-label="选择任务 ${taskSequence(task)}：${escapeHtml(task.name)}"></div>`;
         if (key === 'index') return `<div class="cell${hidden}" data-column-key="index"><span class="index" title="任务序号 ${taskSequence(task)} · WBS ${wbsCode(task)}">${taskSequence(task)}</span></div>`;
         if (key === 'name') return `<div class="cell task-title-wrap${hidden}" data-column-key="name" style="padding-left:${7+task.level*15}px">
           <button class="twisty ${children?'':'placeholder'}" data-collapse="${task.id}">${task.collapsed?'▶':'⌄'}</button>
@@ -2638,7 +2649,7 @@
         return `<div class="cell compact-cell${hidden}" data-column-key="owner"><span class="res-avatar" style="background:${owner.color}">${escapeHtml(task.owner.slice(0,1))}</span><input data-field="owner" list="ownerOptions" value="${escapeHtml(task.owner)}" aria-label="负责人"></div>`;
       };
       return `
-        <div class="task-row ${task.id===selectedId?'selected':''} ${filtered?'filtered':''} ${task.inactive?'inactive':''}" data-id="${task.id}" data-level="${task.level}" draggable="true">
+        <div class="task-row ${selectedTaskIds.has(task.id)?'selected':''} ${filtered?'filtered':''} ${task.inactive?'inactive':''}" data-id="${task.id}" data-level="${task.level}" draggable="true">
           ${columnOrder.map(cellFor).join('')}
         </div>`;
     }).join('');
@@ -2647,6 +2658,7 @@
     syncPlannerHeaderHeight();
     applyColumnLayout();
     wireTableEvents();
+    updateTaskSelectionUI();
     setupColumnResizers();
   }
 
@@ -2668,7 +2680,7 @@
       const baselineWidth = !scheduled ? 0 : task.type === 'milestone' ? 18 : Math.max(12, xForDate(task.baselineEnd || task.end) + dayWidth - baselineStart);
       const rolledUpMilestones = showCollapsedMilestones ? collapsedMilestonesFor(task) : [];
       return `
-        <div class="chart-row ${filteredIds.has(task.id)?'filtered':''}" data-chart-id="${task.id}" data-level="${task.level}" data-day-w="${dayWidth}">
+        <div class="chart-row ${selectedTaskIds.has(task.id)?'selected':''} ${filteredIds.has(task.id)?'filtered':''}" data-chart-id="${task.id}" data-level="${task.level}" data-day-w="${dayWidth}">
           ${showBaseline ? `<div class="baseline" style="left:${baselineStart}px;width:${baselineWidth}px"></div>` : ''}
           <div class="task-bar ${typeClass} ${criticalClass} ${task.inactive?'inactive':''}" data-id="${task.id}" title="${escapeHtml(task.name)}${scheduled ? task.type==='milestone'?` · 里程碑 · ${task.start}`:'' : ' · 未设置开始和完成日期'}" style="left:${startX}px;width:${width}px;background:${barColor}">
             ${label}
@@ -2750,9 +2762,20 @@
 
   function wireTableEvents() {
     document.querySelectorAll('.task-row').forEach(row => {
+      row.addEventListener('mousedown', e => {
+        if ((e.shiftKey || e.metaKey || e.ctrlKey) && !e.target.closest('button,[data-task-select]')) e.preventDefault();
+      });
       row.addEventListener('click', e => {
-        if (e.target.matches('button,input,select,textarea')) return;
-        selectTask(row.dataset.id);
+        if (e.target.closest('button,[data-task-select]')) return;
+        const modified = e.shiftKey || e.metaKey || e.ctrlKey;
+        if (!modified && e.target.matches('input,select,textarea')) return;
+        if (modified) e.preventDefault();
+        selectTask(row.dataset.id, !modified, {range:e.shiftKey, toggle:e.metaKey || e.ctrlKey});
+      });
+      row.addEventListener('contextmenu', e => {
+        if (!e.ctrlKey || e.target.closest('button,[data-task-select]')) return;
+        e.preventDefault();
+        selectTask(row.dataset.id, false, {range:e.shiftKey, toggle:true});
       });
       row.addEventListener('dragstart', e => {
         e.dataTransfer.setData('text/plain', row.dataset.id);
@@ -2778,12 +2801,19 @@
         toast(block.length > 1 ? `父任务及其 ${block.length - 1} 个子任务已一起移动` : '任务顺序已更新');
       });
     });
+    document.querySelectorAll('[data-task-select]').forEach(input => input.addEventListener('click', e => {
+      e.stopPropagation();
+      selectTask(input.dataset.taskSelect, false, {range:e.shiftKey, toggle:true});
+    }));
     document.querySelectorAll('[data-collapse]').forEach(button => button.addEventListener('click', () => {
       const task = taskById(button.dataset.collapse); task.collapsed = !task.collapsed;
       save(); renderAll();
     }));
     document.querySelectorAll('[data-field]').forEach(input => {
-      input.addEventListener('focus', () => selectTask(input.closest('.task-row').dataset.id, false));
+      input.addEventListener('focus', () => {
+        const id = input.closest('.task-row').dataset.id;
+        selectTask(id, false, {preserve:selectedTaskIds.has(id)});
+      });
       input.addEventListener('change', () => {
         snapshot();
         const task = taskById(input.closest('.task-row').dataset.id);
@@ -2834,6 +2864,7 @@
     document.querySelectorAll('.task-bar').forEach(bar => {
       bar.addEventListener('pointerdown', e => {
         const task = taskById(bar.dataset.id);
+        if (e.shiftKey || e.metaKey || e.ctrlKey) { e.preventDefault(); return; }
         selectTask(task.id);
         if (!isScheduledTask(task)) {
           toast('该任务尚未设置开始和完成日期，请先在任务列表中选择日期', 'warn');
@@ -2853,9 +2884,14 @@
         $('dropHint').style.display = 'block';
       });
       bar.addEventListener('click', e => {
-        e.stopPropagation(); selectTask(bar.dataset.id);
+        e.stopPropagation();
+        selectTask(bar.dataset.id, !(e.shiftKey || e.metaKey || e.ctrlKey), {range:e.shiftKey, toggle:e.metaKey || e.ctrlKey});
       });
     });
+    document.querySelectorAll('[data-chart-id]').forEach(row => row.addEventListener('click', e => {
+      if (e.target.closest('.task-bar,[data-rollup-id]')) return;
+      selectTask(row.dataset.chartId, !(e.shiftKey || e.metaKey || e.ctrlKey), {range:e.shiftKey, toggle:e.metaKey || e.ctrlKey});
+    }));
     document.querySelectorAll('[data-chart-id]').forEach(row => row.addEventListener('dblclick', () => selectTask(row.dataset.chartId)));
     document.querySelectorAll('[data-rollup-id]').forEach(marker => marker.addEventListener('click', event => {
       event.stopPropagation();
@@ -2919,10 +2955,76 @@
     document.addEventListener('pointermove', move); document.addEventListener('pointerup', up);
   }
 
-  function selectTask(id, open = true) {
-    selectedId = id;
-    document.querySelectorAll('.task-row').forEach(r => r.classList.toggle('selected', r.dataset.id === id));
-    document.querySelectorAll('.chart-row').forEach(r => r.classList.toggle('selected', r.dataset.chartId === id));
+  function selectableTasks() {
+    return getVisibleTasks().filter(matchesFilters);
+  }
+
+  function resetTaskSelection(id) {
+    selectedId = taskById(id)?.id || tasks[0]?.id;
+    selectedTaskIds = new Set(selectedId ? [selectedId] : []);
+    selectionAnchorId = selectedId;
+  }
+
+  function normalizeTaskSelection() {
+    const ids = new Set(tasks.map(task => task.id));
+    selectedTaskIds = new Set([...selectedTaskIds].filter(id => ids.has(id)));
+    if (!ids.has(selectedId)) selectedId = [...selectedTaskIds][0] || tasks[0]?.id;
+    if (!ids.has(selectionAnchorId)) selectionAnchorId = selectedId;
+  }
+
+  function updateTaskSelectionUI() {
+    document.querySelectorAll('.task-row').forEach(row => row.classList.toggle('selected', selectedTaskIds.has(row.dataset.id)));
+    document.querySelectorAll('.chart-row').forEach(row => row.classList.toggle('selected', selectedTaskIds.has(row.dataset.chartId)));
+    document.querySelectorAll('[data-task-select]').forEach(input => { input.checked = selectedTaskIds.has(input.dataset.taskSelect); });
+    const visible = selectableTasks();
+    const visibleCount = visible.filter(task => selectedTaskIds.has(task.id)).length;
+    const count = selectedTaskIds.size;
+    $('selectAllTasks').checked = visible.length > 0 && visibleCount === visible.length;
+    $('selectAllTasks').indeterminate = visibleCount > 0 && visibleCount < visible.length;
+    $('selectAllTasks').disabled = !visible.length;
+    const hiddenCount = count - visibleCount;
+    $('taskSelectionSummary').textContent = count ? `已选 ${count} 项${hiddenCount ? `（${hiddenCount} 项未显示）` : ''}` : '未选择任务';
+    $('clearTaskSelection').disabled = !count;
+    $('indentTask').disabled = !count;
+    $('outdentTask').disabled = !count;
+    $('duplicateTask').disabled = count !== 1;
+    $('deleteTask').disabled = count !== 1;
+  }
+
+  function selectAllTaskRows(checked = true) {
+    const visible = selectableTasks();
+    visible.forEach(task => checked ? selectedTaskIds.add(task.id) : selectedTaskIds.delete(task.id));
+    if (checked && visible.length) {
+      if (!selectedTaskIds.has(selectedId)) selectedId = visible[0].id;
+      selectionAnchorId = visible[0].id;
+    } else if (selectedTaskIds.size) selectedId = [...selectedTaskIds][0];
+    updateTaskSelectionUI();
+    renderInspector();
+  }
+
+  function selectTask(id, open = true, {range = false, toggle = false, preserve = false} = {}) {
+    if (!taskById(id)) return;
+    if (range) {
+      const visible = selectableTasks();
+      const anchorIndex = visible.findIndex(task => task.id === selectionAnchorId);
+      const targetIndex = visible.findIndex(task => task.id === id);
+      if (anchorIndex >= 0 && targetIndex >= 0) {
+        const ids = visible.slice(Math.min(anchorIndex, targetIndex), Math.max(anchorIndex, targetIndex) + 1).map(task => task.id);
+        selectedTaskIds = new Set([...(toggle ? selectedTaskIds : []), ...ids]);
+      } else {
+        selectedTaskIds = new Set([id]);
+        selectionAnchorId = id;
+      }
+    } else if (toggle) {
+      if (selectedTaskIds.has(id)) selectedTaskIds.delete(id);
+      else selectedTaskIds.add(id);
+      selectionAnchorId = id;
+    } else if (!preserve) {
+      selectedTaskIds = new Set([id]);
+      selectionAnchorId = id;
+    }
+    selectedId = selectedTaskIds.has(id) ? id : [...selectedTaskIds][0] || id;
+    updateTaskSelectionUI();
     if (open && window.innerWidth > 900) $('inspector').classList.add('open');
     renderInspector();
   }
@@ -2963,6 +3065,7 @@
 
   function renderAll(refreshInspector = true) {
     recomputeSummaryDates();
+    normalizeTaskSelection();
     syncTaskDepthControl();
     const currentProject = projects.find(project => project.id === currentProjectId);
     if (currentProject && document.activeElement !== $('projectTitleInput')) $('projectTitleInput').value = currentProject.name;
@@ -2985,37 +3088,104 @@
       collapsed:false, deps:[], notes:'', critical:false
     });
     normalizeTask(tasks[tasks.findIndex(t => t.id === id)]);
-    selectedId = id; save(); renderAll(); toast(sub ? '已添加子任务' : '已添加任务');
+    resetTaskSelection(id); save(); renderAll(); toast(sub ? '已添加子任务' : '已添加任务');
   }
 
   function duplicateSelected() {
+    if (selectedTaskIds.size !== 1) return toast('请只选择一项任务进行复制', 'warn');
     const task = taskById(selectedId); if (!task) return;
     snapshot();
     const index = tasks.indexOf(task);
     const copy = {...task, id:'T'+Date.now().toString().slice(-5), name:task.name+' 副本', deps:[...task.deps]};
-    tasks.splice(index+1, 0, copy); selectedId = copy.id;
+    tasks.splice(index+1, 0, copy); resetTaskSelection(copy.id);
     save(); renderAll(); toast('任务已复制');
   }
   function deleteSelected() {
+    if (selectedTaskIds.size !== 1) return toast('请只选择一项任务进行删除', 'warn');
     const task = taskById(selectedId); if (!task) return;
     if (tasks.length <= 1) return toast('项目至少需要一个任务', 'warn');
     snapshot();
     tasks = tasks.filter(t => t.id !== selectedId && !t.deps.includes(selectedId));
-    selectedId = tasks[0].id; save(); renderAll(); toast('任务已删除');
+    resetTaskSelection(tasks[0].id); save(); renderAll(); toast('任务已删除');
   }
+  function planTaskLevelChange(delta) {
+    const forest = [], stack = [], nodes = [];
+    tasks.forEach(task => {
+      while (stack.length && stack[stack.length - 1].task.level >= task.level) stack.pop();
+      const parent = stack[stack.length - 1] || null;
+      const node = {task,parent,children:[]};
+      (parent ? parent.children : forest).push(node);
+      nodes.push(node); stack.push(node);
+    });
+    const roots = nodes.filter(node => {
+      if (!selectedTaskIds.has(node.task.id)) return false;
+      for (let parent = node.parent; parent; parent = parent.parent) {
+        if (selectedTaskIds.has(parent.task.id)) return false;
+      }
+      return true;
+    });
+    if (!roots.length) return {error:'请先选择要调整层级的任务'};
+    const branch = node => [node, ...node.children.flatMap(branch)];
+    const affected = roots.flatMap(branch);
+    if (delta < 0 && roots.some(node => !node.parent || node.task.level <= 0)) {
+      return {error:'已选任务中包含第 1 级任务，无法继续升级；请取消勾选这些任务'};
+    }
+    if (delta > 0 && affected.some(node => node.task.level >= 2)) {
+      return {error:'降级后会超过当前支持的 3 级任务，整批任务未调整'};
+    }
+    if (delta > 0) {
+      const rootSet = new Set(roots);
+      const moves = [];
+      for (const node of roots) {
+        const siblings = node.parent ? node.parent.children : forest;
+        let previous = siblings.indexOf(node) - 1;
+        while (previous >= 0 && rootSet.has(siblings[previous])) previous--;
+        const target = siblings[previous];
+        if (!target || target.task.level !== node.task.level) {
+          return {error:`“${node.task.name}”前没有可作为父任务的同级任务，整批任务未调整`};
+        }
+        moves.push({node,target,siblings});
+      }
+      moves.forEach(({node,target,siblings}) => {
+        siblings.splice(siblings.indexOf(node), 1);
+        target.children.push(node); node.parent = target;
+      });
+    } else {
+      const groups = new Map();
+      roots.forEach(node => {
+        if (!groups.has(node.parent)) groups.set(node.parent, []);
+        groups.get(node.parent).push(node);
+      });
+      groups.forEach((children,parent) => {
+        const siblings = parent.parent ? parent.parent.children : forest;
+        const moved = new Set(children);
+        parent.children = parent.children.filter(child => !moved.has(child));
+        siblings.splice(siblings.indexOf(parent) + 1, 0, ...children);
+        children.forEach(node => { node.parent = parent.parent; });
+      });
+    }
+    const expandedParents = new Set();
+    roots.forEach(node => {
+      for (let parent = node.parent; parent; parent = parent.parent) expandedParents.add(parent.task);
+    });
+    return {ordered:forest.flatMap(branch).map(node => node.task), affected:affected.map(node => node.task), expandedParents};
+  }
+
   function changeLevel(delta) {
-    const index = tasks.findIndex(t => t.id === selectedId); if (index < 0) return;
+    const plan = planTaskLevelChange(delta);
+    if (plan.error) return toast(plan.error, 'warn');
     snapshot();
-    const task = tasks[index];
-    if (delta > 0) task.level = Math.min(2, task.level + 1);
-    else task.level = Math.max(0, task.level - 1);
-    save(); renderAll(); toast(delta > 0 ? '任务已降级' : '任务已升级');
+    plan.affected.forEach(task => { task.level += delta; });
+    plan.expandedParents.forEach(task => { task.collapsed = false; });
+    tasks.splice(0, tasks.length, ...plan.ordered);
+    save(); renderAll();
+    toast(`已${delta > 0 ? '降级' : '升级'} ${plan.affected.length} 项任务${plan.affected.length > selectedTaskIds.size ? '（包含子任务）' : ''}`);
   }
 
   const exportFileName = () => (projects.find(item => item.id === currentProjectId)?.name || '项目计划').replace(/[\\/:*?"<>|]/g,'-');
   const exportTasks = () => {
     const scope = $('exportScope')?.value || '完整项目';
-    if (scope === '选中任务') return tasks.filter(task => task.id === selectedId);
+    if (scope === '选中任务') return tasks.filter(task => selectedTaskIds.has(task.id));
     if (scope === '当前筛选结果') return tasks.filter(matchesFilters);
     return [...tasks];
   };
@@ -3109,7 +3279,7 @@ ${body}
       projects.push(project);
       currentProjectId = project.id;
       tasks = project.tasks;
-      selectedId = tasks[0].id;
+      resetTaskSelection(tasks[0].id);
       if (Array.isArray(backup.resources)) resourceProfiles = backup.resources;
       if (Array.isArray(backup.baselines)) baselineRecords = backup.baselines;
       if (backup.records) {
@@ -3126,7 +3296,7 @@ ${body}
         columnOrder = completeColumnOrder(settings.columnOrder);
       }
       if (Array.isArray(settings.hiddenColumns)) {
-        hiddenColumns = new Set(settings.hiddenColumns.filter(key => defaultColumnOrder.includes(key) && key !== 'name'));
+        hiddenColumns = new Set(settings.hiddenColumns.filter(key => defaultColumnOrder.includes(key) && !['name','select'].includes(key)));
       }
       showBaseline = settings.showBaseline ?? showBaseline;
       showDependencies = settings.showDependencies ?? showDependencies;
@@ -3603,7 +3773,7 @@ ${body}
     return pageShell('整体使用说明', '从创建项目、编制计划到资源、成本、风险和项目组合管理的完整操作指南。', '?', `
       <div class="feature-banner"><span class="icon">✓</span><div><b>推荐使用顺序</b><br>创建/选择项目 → 建立任务结构 → 调整排期与依赖 → 配置资源和基线 → 跟踪进度与风险 → 查看报表和组合健康度。</div></div>
       <div class="page-grid-2">
-        <div class="page-card"><h3>1. 项目与任务</h3><p style="color:var(--muted);line-height:1.7;font-size:11px">进入“项目管理”页面创建、维护、修改和删除项目，可设置项目组合（不关联或快速创建）、项目经理（支持快速创建）、日期、预算和可见性。任务开始/完成日期使用日期控件，负责人支持手工输入。</p><button class="mini-btn primary" data-page-action="guide-plan">进入甘特图计划</button></div>
+        <div class="page-card"><h3>1. 项目与任务</h3><p style="color:var(--muted);line-height:1.7;font-size:11px">进入“项目管理”页面维护项目。任务左侧可逐项勾选，表头复选框全选当前显示的任务；点击序号后按 Shift 连选，按 ⌘ / Ctrl 点击可多选或取消。选好后点击“升级 / 降级”，父任务及全部子任务会一起调整，父子同时勾选只调整一次。降级后最多支持 3 级，首个同级任务前没有父任务时无法降级；第 1 级任务无法升级。批量操作支持撤销和重做。任务详情仅编辑当前任务。</p><button class="mini-btn primary" data-page-action="guide-plan">进入甘特图计划</button></div>
         <div class="page-card"><h3>2. 甘特图排期与节假日</h3><p style="color:var(--muted);line-height:1.7;font-size:11px">拖动任务条移动日期，拖动两端调整工期；依赖填写任务“序号”列的数字。日期尺按“年 → 月 → 周 → 日”分层展示，自动识别周末和法定节假日并置灰；红线表示实时今天。在“筛选/显示”中可设置折叠后是否汇总显示里程碑及名称。</p><button class="mini-btn" data-page-action="guide-plan">打开排程</button></div>
         <div class="page-card"><h3>3. 资源与基线</h3><p style="color:var(--muted);line-height:1.7;font-size:11px">资源管理中可编辑人员、角色、标准/加班费率、可用性和资源日历。甘特图页面点击“基线”打开右侧抽屉，可保存、比较和恢复 Baseline。</p><button class="mini-btn" data-page-action="guide-resources">资源管理</button></div>
         <div class="page-card"><h3>4. 风险、交付与变更</h3><p style="color:var(--muted);line-height:1.7;font-size:11px">风险、交付物和项目变更均支持新建与编辑。记录包含责任人、日期、状态、关联任务、影响、验收标准和审批信息。</p><button class="mini-btn" data-page-action="guide-enterprise">风险与交付</button></div>
@@ -3849,7 +4019,7 @@ ${body}
       scope:selectedOnly ? '选中任务' : '完整项目', status:'最新快照', variance:'+0 天'
     };
     baselineRecords.push(record);
-    const targets = selectedOnly ? tasks.filter(task=>task.id===selectedId) : tasks;
+    const targets = selectedOnly ? tasks.filter(task=>selectedTaskIds.has(task.id)) : tasks;
     targets.forEach(task => { task.baselineStart=task.start; task.baselineEnd=task.end; });
     persistSupportData(); save(); renderBaselineDrawer(); renderGantt();
     if (mainPage === 'baselines') renderMainPage('baselines');
@@ -4111,7 +4281,7 @@ ${body}
     save();
     currentProjectId = id;
     tasks = projects.find(project => project.id === id).tasks;
-    selectedId = tasks[0].id;
+    resetTaskSelection(tasks[0].id);
     undoStack = []; redoStack = [];
     setProjectWindow(false);
     save();
@@ -4153,7 +4323,7 @@ ${body}
       }]
     });
     normalizeTask(projects[projects.length-1].tasks[0]);
-    currentProjectId = id; tasks = projects[projects.length-1].tasks; selectedId='NEW1';
+    currentProjectId = id; tasks = projects[projects.length-1].tasks; resetTaskSelection('NEW1');
     refreshOwnerOptions();
     save(); $('newProjectModal').classList.remove('open'); renderProjectList(); renderAll();
     document.querySelector('#projectSwitch b').textContent = name;
@@ -4215,6 +4385,11 @@ ${body}
   $('deleteTask').addEventListener('click', deleteSelected);
   $('indentTask').addEventListener('click', () => changeLevel(1));
   $('outdentTask').addEventListener('click', () => changeLevel(-1));
+  $('selectAllTasks').addEventListener('change', event => selectAllTaskRows(event.target.checked));
+  $('clearTaskSelection').addEventListener('click', () => {
+    selectedTaskIds.clear(); selectionAnchorId = selectedId;
+    updateTaskSelectionUI();
+  });
   $('taskDepthSelect').addEventListener('change', event => setTaskExpansionDepth(event.target.value));
   $('undoBtn').addEventListener('click', () => restore(undoStack, redoStack));
   $('redoBtn').addEventListener('click', () => restore(redoStack, undoStack));
@@ -4325,7 +4500,7 @@ ${body}
           projects = projects.filter(item => item.id !== project.id);
           if (currentProjectId === project.id) currentProjectId = projects[0].id;
           tasks = projects.find(item => item.id === currentProjectId).tasks;
-          selectedId = tasks[0].id; save(); refreshOwnerOptions(); renderProjectList(); renderMainPage('projects');
+          resetTaskSelection(tasks[0].id); save(); refreshOwnerOptions(); renderProjectList(); renderMainPage('projects');
           toast('项目已删除');
         }
       }
@@ -4556,8 +4731,8 @@ ${body}
     addSubtask:'在当前任务下新增子任务',
     duplicateTask:'复制当前选中任务及其日期与设置',
     deleteTask:'删除当前选中任务',
-    indentTask:'将当前任务降一级，成为上一任务的子任务',
-    outdentTask:'将当前任务升一级',
+    indentTask:'将选中任务及其全部子任务降一级，成为前一个未选同级任务的子任务；父子同时选中只调整一次',
+    outdentTask:'将选中任务及其全部子任务升一级，保留分支结构；第 1 级任务无法继续升级',
     undoBtn:'撤销上一步任务编辑',
     redoBtn:'恢复刚刚撤销的任务编辑',
     baselineBtn:'查看、保存和比较项目基线',
@@ -4764,8 +4939,11 @@ ${body}
     $('ganttScroll').scrollTop = e.currentTarget.scrollTop;
   });
   document.addEventListener('keydown', e => {
-    const editing = /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName);
+    const editing = document.activeElement.matches('textarea,select,input:not([type="checkbox"]):not([type="radio"])') || document.activeElement.isContentEditable;
     if (e.key === '/' && !editing) { e.preventDefault(); $('searchInput').focus(); }
+    if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'a' && !editing && mainPage === 'plan' && !document.querySelector('.modal-backdrop.open')) {
+      e.preventDefault(); selectAllTaskRows();
+    }
     if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase()==='z') { e.preventDefault(); e.shiftKey ? restore(redoStack,undoStack) : restore(undoStack,redoStack); }
     if ((e.key === 'Delete' || e.key === 'Backspace') && !editing) deleteSelected();
   });
