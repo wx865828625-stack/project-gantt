@@ -3135,7 +3135,6 @@
     }
     if (delta > 0) {
       const rootSet = new Set(roots);
-      const moves = [];
       for (const node of roots) {
         const siblings = node.parent ? node.parent.children : forest;
         let previous = siblings.indexOf(node) - 1;
@@ -3144,31 +3143,22 @@
         if (!target || target.task.level !== node.task.level) {
           return {error:`“${node.task.name}”前没有可作为父任务的同级任务，整批任务未调整`};
         }
-        moves.push({node,target,siblings});
       }
-      moves.forEach(({node,target,siblings}) => {
-        siblings.splice(siblings.indexOf(node), 1);
-        target.children.push(node); node.parent = target;
-      });
-    } else {
-      const groups = new Map();
-      roots.forEach(node => {
-        if (!groups.has(node.parent)) groups.set(node.parent, []);
-        groups.get(node.parent).push(node);
-      });
-      groups.forEach((children,parent) => {
-        const siblings = parent.parent ? parent.parent.children : forest;
-        const moved = new Set(children);
-        parent.children = parent.children.filter(child => !moved.has(child));
-        siblings.splice(siblings.indexOf(parent) + 1, 0, ...children);
-        children.forEach(node => { node.parent = parent.parent; });
-      });
     }
-    const expandedParents = new Set();
-    roots.forEach(node => {
-      for (let parent = node.parent; parent; parent = parent.parent) expandedParents.add(parent.task);
-    });
-    return {ordered:forest.flatMap(branch).map(node => node.task), affected:affected.map(node => node.task), expandedParents};
+    const affectedTasks = affected.map(node => node.task);
+    const affectedSet = new Set(affectedTasks), rootTasks = new Set(roots.map(node => node.task));
+    const expandedParents = new Set(), ancestors = [];
+    // Row order defines the outline. Plan new levels in place without moving branches.
+    for (const task of tasks) {
+      const level = task.level + (affectedSet.has(task) ? delta : 0);
+      while (ancestors.length && ancestors[ancestors.length - 1].level >= level) ancestors.pop();
+      if (level > 0 && ancestors[ancestors.length - 1]?.level !== level - 1) {
+        return {error:`“${task.name}”缺少上一级父任务，整批任务未调整`};
+      }
+      if (rootTasks.has(task)) ancestors.forEach(parent => expandedParents.add(parent.task));
+      ancestors.push({task,level});
+    }
+    return {affected:affectedTasks, expandedParents};
   }
 
   function changeLevel(delta) {
@@ -3177,7 +3167,6 @@
     snapshot();
     plan.affected.forEach(task => { task.level += delta; });
     plan.expandedParents.forEach(task => { task.collapsed = false; });
-    tasks.splice(0, tasks.length, ...plan.ordered);
     save(); renderAll();
     toast(`已${delta > 0 ? '降级' : '升级'} ${plan.affected.length} 项任务${plan.affected.length > selectedTaskIds.size ? '（包含子任务）' : ''}`);
   }
@@ -3773,7 +3762,7 @@ ${body}
     return pageShell('整体使用说明', '从创建项目、编制计划到资源、成本、风险和项目组合管理的完整操作指南。', '?', `
       <div class="feature-banner"><span class="icon">✓</span><div><b>推荐使用顺序</b><br>创建/选择项目 → 建立任务结构 → 调整排期与依赖 → 配置资源和基线 → 跟踪进度与风险 → 查看报表和组合健康度。</div></div>
       <div class="page-grid-2">
-        <div class="page-card"><h3>1. 项目与任务</h3><p style="color:var(--muted);line-height:1.7;font-size:11px">进入“项目管理”页面维护项目。任务左侧可逐项勾选，表头复选框全选当前显示的任务；点击序号后按 Shift 连选，按 ⌘ / Ctrl 点击可多选或取消。选好后点击“升级 / 降级”，父任务及全部子任务会一起调整，父子同时勾选只调整一次。降级后最多支持 3 级，首个同级任务前没有父任务时无法降级；第 1 级任务无法升级。批量操作支持撤销和重做。任务详情仅编辑当前任务。</p><button class="mini-btn primary" data-page-action="guide-plan">进入甘特图计划</button></div>
+        <div class="page-card"><h3>1. 项目与任务</h3><p style="color:var(--muted);line-height:1.7;font-size:11px">进入“项目管理”页面维护项目。任务左侧可逐项勾选，表头复选框全选当前显示的任务；点击序号后按 Shift 连选，按 ⌘ / Ctrl 点击可多选或取消。选好后点击“升级 / 降级”，父任务及全部子任务会一起调整，父子同时勾选只调整一次。调整层级时保持原有行顺序，父子关系按行顺序和缩进计算。降级后最多支持 3 级，首个同级任务前没有父任务时无法降级；第 1 级任务无法升级。批量操作支持撤销和重做。任务详情仅编辑当前任务。</p><button class="mini-btn primary" data-page-action="guide-plan">进入甘特图计划</button></div>
         <div class="page-card"><h3>2. 甘特图排期与节假日</h3><p style="color:var(--muted);line-height:1.7;font-size:11px">拖动任务条移动日期，拖动两端调整工期；依赖填写任务“序号”列的数字。日期尺按“年 → 月 → 周 → 日”分层展示，自动识别周末和法定节假日并置灰；红线表示实时今天。在“筛选/显示”中可设置折叠后是否汇总显示里程碑及名称。</p><button class="mini-btn" data-page-action="guide-plan">打开排程</button></div>
         <div class="page-card"><h3>3. 资源与基线</h3><p style="color:var(--muted);line-height:1.7;font-size:11px">资源管理中可编辑人员、角色、标准/加班费率、可用性和资源日历。甘特图页面点击“基线”打开右侧抽屉，可保存、比较和恢复 Baseline。</p><button class="mini-btn" data-page-action="guide-resources">资源管理</button></div>
         <div class="page-card"><h3>4. 风险、交付与变更</h3><p style="color:var(--muted);line-height:1.7;font-size:11px">风险、交付物和项目变更均支持新建与编辑。记录包含责任人、日期、状态、关联任务、影响、验收标准和审批信息。</p><button class="mini-btn" data-page-action="guide-enterprise">风险与交付</button></div>
@@ -4731,8 +4720,8 @@ ${body}
     addSubtask:'在当前任务下新增子任务',
     duplicateTask:'复制当前选中任务及其日期与设置',
     deleteTask:'删除当前选中任务',
-    indentTask:'将选中任务及其全部子任务降一级，成为前一个未选同级任务的子任务；父子同时选中只调整一次',
-    outdentTask:'将选中任务及其全部子任务升一级，保留分支结构；第 1 级任务无法继续升级',
+    indentTask:'保持任务顺序，将选中任务及其全部子任务降一级；父子同时选中只调整一次',
+    outdentTask:'保持任务顺序，将选中任务及其全部子任务升一级；第 1 级任务无法继续升级',
     undoBtn:'撤销上一步任务编辑',
     redoBtn:'恢复刚刚撤销的任务编辑',
     baselineBtn:'查看、保存和比较项目基线',

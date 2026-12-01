@@ -25,26 +25,46 @@ const run = (tasks,selected,delta) => {
   const context = {tasks:structuredClone(tasks),selectedTaskIds:new Set(selected),
     snapshot:() => snapshots.push(structuredClone(context.tasks)),
     save:() => {},renderAll:() => {},toast:(message,type) => messages.push({message,type})};
+  const taskArray = context.tasks, taskReferences = [...context.tasks];
   vm.createContext(context);
   vm.runInContext(operations, context);
   vm.runInContext(`changeLevel(${delta})`, context);
+  assert.equal(context.tasks,taskArray,'Hierarchy changes must keep the task array');
+  assert.equal(context.tasks.length,taskReferences.length);
+  context.tasks.forEach((item,index) => assert.equal(item,taskReferences[index],'Every task must keep its original row and identity'));
   return {tasks:context.tasks,snapshots,messages};
 };
 
-test('outdent a parent and its children once even when both are selected', () => {
+test('outdent a parent and its children once without reordering any rows', () => {
   const original = outline([['R',0],['A',1],['A1',2],['A2',2],['B',1],['C',0]]);
   const result = run(original,['A','A1'], -1);
-  assert.deepEqual(rows(result.tasks),[['R',0],['B',1],['A',0],['A1',1],['A2',1],['C',0]]);
+  assert.deepEqual(rows(result.tasks),[['R',0],['A',0],['A1',1],['A2',1],['B',1],['C',0]]);
   assert.deepEqual(result.snapshots,[original]);
-  assert.equal(parents(result.tasks).get('B'),'R');
+  assert.equal(parents(result.tasks).get('A1'),'A');
+  assert.equal(parents(result.tasks).get('A2'),'A');
+  assert.equal(parents(result.tasks).get('B'),'A');
 });
 
-test('outdent noncontiguous siblings without taking unselected siblings', () => {
+test('outdent a leaf between siblings in place', () => {
+  const original = outline([['R',0],['P',1],['A',2],['B',2],['C',2],['Q',1]]);
+  const result = run(original,['B'], -1);
+  assert.deepEqual(rows(result.tasks),[['R',0],['P',1],['A',2],['B',1],['C',2],['Q',1]]);
+  assert.equal(parents(result.tasks).get('A'),'P');
+  assert.equal(parents(result.tasks).get('C'),'B');
+});
+
+test('outdent consecutive siblings in their original order', () => {
+  const original = outline([['R',0],['P',1],['A',2],['B',2],['C',2],['Q',1]]);
+  const result = run(original,['B','A'], -1);
+  assert.deepEqual(rows(result.tasks),[['R',0],['P',1],['A',1],['B',1],['C',2],['Q',1]]);
+});
+
+test('outdent noncontiguous siblings without moving or changing the levels of other rows', () => {
   const original = outline([['R',0],['P',1],['A',2],['B',2],['C',2],['D',2],['Q',1]]);
   const result = run(original,['A','C'], -1);
-  assert.deepEqual(rows(result.tasks),[['R',0],['P',1],['B',2],['D',2],['A',1],['C',1],['Q',1]]);
-  assert.equal(parents(result.tasks).get('B'),'P');
-  assert.equal(parents(result.tasks).get('D'),'P');
+  assert.deepEqual(rows(result.tasks),[['R',0],['P',1],['A',1],['B',2],['C',1],['D',2],['Q',1]]);
+  assert.equal(parents(result.tasks).get('B'),'A');
+  assert.equal(parents(result.tasks).get('D'),'C');
 });
 
 test('indent consecutive selected siblings under the same preceding unselected sibling', () => {
@@ -64,17 +84,17 @@ test('indent disjoint selections using each original preceding sibling', () => {
   assert.equal(parents(result.tasks).get('D'),'C');
 });
 
-test('outdent selections from several parents without changing other branches', () => {
+test('outdent selections from several parents without reordering any branches', () => {
   const original = outline([['R',0],['P',1],['A',2],['B',2],['Q',1],['C',2],['D',2],['S',0]]);
   const result = run(original,['A','C'], -1);
-  assert.deepEqual(rows(result.tasks),[['R',0],['P',1],['B',2],['A',1],['Q',1],['D',2],['C',1],['S',0]]);
+  assert.deepEqual(rows(result.tasks),[['R',0],['P',1],['A',1],['B',2],['Q',1],['C',1],['D',2],['S',0]]);
 });
 
 test('collapsed children move with their selected parent', () => {
   const original = outline([['R',0],['P',1],['A',2],['Q',1]]);
   original[1].collapsed = true;
   const result = run(original,['P'], -1);
-  assert.deepEqual(rows(result.tasks),[['R',0],['Q',1],['P',0],['A',1]]);
+  assert.deepEqual(rows(result.tasks),[['R',0],['P',0],['A',1],['Q',1]]);
   assert.equal(result.tasks.find(task => task.id === 'P').collapsed,true);
 });
 
@@ -84,10 +104,21 @@ test('new parent is expanded so indented selections stay visible', () => {
   assert.equal(run(original,['B'],1).tasks[0].collapsed,false);
 });
 
+test('hidden selected descendants expand their prospective ancestors on outdent', () => {
+  const original = outline([['R',0],['P',1],['A',2],['B',2],['Q',1]]);
+  original[0].collapsed = true;
+  original[1].collapsed = true;
+  const result = run(original,['B'], -1);
+  assert.deepEqual(rows(result.tasks),[['R',0],['P',1],['A',2],['B',1],['Q',1]]);
+  assert.equal(result.tasks[0].collapsed,false);
+  assert.equal(result.tasks[1].collapsed,true);
+});
+
 for (const [name,original,selected,delta] of [
   ['a top-level selection cannot outdent',outline([['R',0],['A',1],['B',1]]),['R','B'],-1],
   ['depth limit rejects the whole batch',outline([['R',0],['A',1],['B',1],['C',2],['D',1]]),['B','D'],1],
   ['a first sibling cannot indent',outline([['R',0],['A',1],['B',1],['C',1]]),['A','C'],1],
+  ['a missing parent rejects the whole batch',outline([['R',0],['A',2],['B',2],['C',0]]),['C'],1],
   ['empty selection does not change tasks',outline([['R',0],['A',1]]),[],1]
 ]) {
   test(name, () => {
@@ -98,7 +129,7 @@ for (const [name,original,selected,delta] of [
   });
 }
 
-test('valid randomized operations preserve unselected parent relationships and all task content', () => {
+test('randomized operations preserve exact row order, task content and valid levels', () => {
   let state = 51413;
   const random = limit => { state = (state * 1664525 + 1013904223) >>> 0; return state % limit; };
   for (let trial = 0; trial < 300; trial++) {
@@ -118,6 +149,7 @@ test('valid randomized operations preserve unselected parent relationships and a
     };
     assert.equal(result.tasks.length,original.length);
     assert.equal(new Set(result.tasks.map(task => task.id)).size,original.length);
+    assert.deepEqual(result.tasks.map(task => task.id),original.map(task => task.id));
     result.tasks.forEach(item => {
       const before = original.find(task => task.id === item.id);
       assert.equal(item.level,before.level + (affected(item) ? delta : 0));
@@ -127,7 +159,7 @@ test('valid randomized operations preserve unselected parent relationships and a
         for (let parent = beforeParents.get(item.id); parent; parent = beforeParents.get(parent)) if (id === parent) return true;
         return false;
       });
-      if (!selectedRoot) assert.equal(afterParents.get(item.id),beforeParents.get(item.id));
+      if (affected(item) && !selectedRoot) assert.equal(afterParents.get(item.id),beforeParents.get(item.id),'Descendants must keep their selected branch structure');
     });
     result.tasks.forEach((item,index) => assert.ok(item.level <= (index ? result.tasks[index - 1].level + 1 : 0)));
   }
