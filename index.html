@@ -1634,6 +1634,7 @@
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="supabase-config.js"></script>
+<script src="all-vehicle-project-data.js"></script>
 <script>
 (() => {
   const FlowPlanCloud = (() => {
@@ -2003,6 +2004,7 @@
     { id:'T15', name:'正式发布', level:2, type:'milestone', start:'2026-07-15', end:'2026-07-15', progress:0, owner:'陈妍', deps:['T14'], notes:'全员发布公告与线上监测。', critical:false }
   ];
 
+  const allVehicleProject = window.FLOWPLAN_ALL_VEHICLE_PROJECT ? structuredClone(window.FLOWPLAN_ALL_VEHICLE_PROJECT) : null;
   const sampleProjects = [
     {
       id:'P-2601', name:'星河产品 2.0 上线', type:'产品研发项目', portfolio:'2026 产品增长组合',
@@ -2029,10 +2031,19 @@
         {id:'D4',name:'运营驾驶舱',level:1,type:'task',start:'2026-08-10',end:'2026-11-13',progress:35,owner:'吴桐',deps:['D3'],notes:'供应链指标、预警与经营分析。',scheduleMode:'自动计划',durationType:'固定工期',priority:75},
         {id:'D5',name:'阶段验收',level:1,type:'milestone',start:'2026-12-18',end:'2026-12-18',progress:0,owner:'陈妍',deps:['D4'],notes:'项目组合委员会验收。',scheduleMode:'自动计划',durationType:'固定工期',priority:65}
       ]
-    }
+    },
+    ...(allVehicleProject ? [allVehicleProject] : [])
   ];
   let projects = JSON.parse(localStorage.getItem('flowplan_projects_v1') || 'null') || sampleProjects;
+  if (allVehicleProject && !projects.some(project => project.id === allVehicleProject.id)) {
+    projects.push(structuredClone(allVehicleProject));
+    localStorage.setItem('flowplan_current_project', allVehicleProject.id);
+  }
   projects.forEach((project,index) => project.visibility ||= ['team','private','public'][index % 3]);
+  if (allVehicleProject) localStorage.setItem('flowplan_projects_v1', JSON.stringify(projects));
+  if (allVehicleProject && !localStorage.getItem('flowplan_current_project')) {
+    localStorage.setItem('flowplan_current_project', allVehicleProject.id);
+  }
   let currentProjectId = localStorage.getItem('flowplan_current_project') || projects[0].id;
   if (!projects.some(project => project.id === currentProjectId)) currentProjectId = projects[0].id;
   let tasks = projects.find(project => project.id === currentProjectId).tasks;
